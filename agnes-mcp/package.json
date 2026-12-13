@@ -1,0 +1,9 @@
+{
+  "name": "agnes-mcp",
+  "version": "1.0.0",
+  "description": "Connecteur MCP pour l'API Agnes AI (images et vidéos)",
+  "main": "server.js",
+  "type": "commonjs",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js" }
+}
