@@ -67,7 +67,7 @@ async function callTool(name, a) {
     catch (e) {
       first = e.message;
       model = VID2;
-      d = await agnes('/videos', { model: VID2, prompt: String(a.prompt), seconds: '10', mode: 'keyframe', size: '720P', aspect_ratio: a.ratio || '9:16', first_frame: String(a.image_url) });
+      d = await agnes('/videos', { model: VID2, prompt: String(a.prompt), seconds: '10', mode: 'keyframe', size: '720P', first_frame: String(a.image_url) });
     }
     const id = pick(d);
     if (!id) throw new Error('pas de video_id reçu : ' + JSON.stringify(d).slice(0, 200));
