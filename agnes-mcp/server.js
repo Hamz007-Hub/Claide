@@ -1,12 +1,25 @@
 // Connecteur MCP minimal pour Agnes AI (transport HTTP « streamable », sans état).
 // Variables : AGNES_KEY (clé sk-…), MCP_SECRET (partie secrète de l'adresse), PORT.
 const http = require('http');
-const API = 'https://apihub.agnes-ai.com/v1', POLL = 'https://apihub.agnes-ai.com/agnesapi';
+const API = process.env.AGNES_API || 'https://apihub.agnes-ai.com/v1', POLL = process.env.AGNES_POLL || 'https://apihub.agnes-ai.com/agnesapi';
 const IMG = 'agnes-image-2.5-flash', VID = 'agnes-video-v2.0', VID2 = 'agnes-video-2.5-flash', TXT = 'agnes-2.5-flash';
 const KEY = process.env.AGNES_KEY || '', SECRET = process.env.MCP_SECRET || '';
 const PORT = process.env.PORT || 3000;
 
 const TOOLS = [
+  { name: 'agnes_produce_episode',
+    description: "Lance la production automatique d'un épisode complet sur le serveur : pour chaque plan, le serveur attend qu'Agnes ait de la place (il réessaie tout seul), lance la vidéo parlée, la récupère, puis assemble l'épisode en un seul MP4 vertical avec sous-titres mot à mot. Fonctionne même quand la conversation est fermée. Renvoie un job_id à suivre avec agnes_episode_status.",
+    inputSchema: { type: 'object', properties: {
+      title: { type: 'string', description: "Titre affiché au début, ex. « PERSONNES FRUITS — ÉPISODE 2 »." },
+      plans: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', properties: {
+        image_url: { type: 'string', description: 'Image de départ du plan.' },
+        prompt: { type: 'string', description: 'Action, gestes, et répliques en français avec voix (lips in sync).' },
+        captions: { type: 'string', description: 'Texte des répliques à afficher mot à mot.' } }, required: ['image_url', 'prompt'] } } },
+      required: ['title', 'plans'] } },
+  { name: 'agnes_episode_status',
+    description: "État d'un épisode lancé avec agnes_produce_episode : plans en attente, en cours, prêts, et le lien du MP4 final quand il est monté. Sans job_id, liste les épisodes.",
+    inputSchema: { type: 'object', properties: { job_id: { type: 'string' } } } },
+
   { name: 'agnes_generate_image',
     description: "Crée une image avec Agnes AI. Renvoie l'image et son URL (à réutiliser comme référence ou comme première image d'une vidéo). Pour un personnage cohérent, passe l'URL d'une image précédente dans reference_urls.",
     inputSchema: { type: 'object', properties: {
@@ -43,6 +56,17 @@ const text = s => ({ content: [{ type: 'text', text: s }] });
 
 async function callTool(name, a) {
   if (!KEY) return { ...text('AGNES_KEY manquante sur le serveur.'), isError: true };
+  if (name === 'agnes_produce_episode') {
+    const id = 'ep' + Date.now().toString(36);
+    JOBS[id] = { id, title: String(a.title || ''), created: Date.now(), state: 'en attente', plans: a.plans.map((p, i) => ({ n: i + 1, image_url: String(p.image_url), prompt: String(p.prompt), captions: String(p.captions || ''), st: 'attente', tries: 0 })) };
+    saveJobs(); tick();
+    return text(`Épisode lancé. job_id : ${id}\n${a.plans.length} plans. Le serveur réessaie tout seul quand la file Agnes est pleine. Suivre avec agnes_episode_status.`);
+  }
+  if (name === 'agnes_episode_status') {
+    if (!a.job_id) return text(Object.values(JOBS).map(j => `${j.id} · ${j.title} · ${j.state}${j.url ? ' · ' + j.url : ''}`).join('\n') || 'Aucun épisode.');
+    const j = JOBS[a.job_id]; if (!j) return { ...text('job inconnu'), isError: true };
+    return text(`${j.title}\nÉtat : ${j.state}${j.url ? '\nVIDÉO FINALE : ' + j.url : ''}\n` + j.plans.map(p => `Plan ${p.n} : ${p.st}${p.err ? ' (' + p.err.slice(0, 80) + ')' : ''}${p.url ? ' ✓' : ''}`).join('\n'));
+  }
   if (name === 'agnes_generate_image') {
     const body = { model: IMG, prompt: String(a.prompt), n: 1, size: '1K', ratio: a.ratio || '9:16', extra_body: { response_format: 'url' } };
     if (Array.isArray(a.reference_urls) && a.reference_urls.length) body.extra_body.image = a.reference_urls.slice(0, 4);
@@ -113,9 +137,103 @@ async function handle(msg) {
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Méthode inconnue : ' + method } };
 }
 
+// ---------- Production automatique ----------
+const fs = require('fs'), pathm = require('path'), { execFile } = require('child_process');
+const DATA = process.env.DATA_DIR || '/tmp/agnes-data';
+fs.mkdirSync(DATA + '/out', { recursive: true });
+let JOBS = {}; try { JOBS = JSON.parse(fs.readFileSync(DATA + '/jobs.json', 'utf8')); } catch {}
+const saveJobs = () => { try { fs.writeFileSync(DATA + '/jobs.json', JSON.stringify(JOBS)); } catch {} };
+const PUBLIC = process.env.PUBLIC_URL || '';
+let lastSubmit = 0, busy = false;
+async function submit(p) {
+  const body = { model: VID, prompt: p.prompt, num_frames: 241, frame_rate: 24, width: 576, height: 1024, image: p.image_url };
+  try { const d = await agnes('/videos', body); return { id: d.video_id || d.id || d.task_id, model: VID }; }
+  catch (e) {
+    if (!/HTTP (500|503|429)/.test(e.message)) throw e;
+    const d = await agnes('/videos', { model: VID2, prompt: p.prompt, seconds: '10', mode: 'keyframe', size: '720P', first_frame: p.image_url });
+    return { id: d.video_id || d.id || d.task_id, model: VID2 };
+  }
+}
+async function poll(p) {
+  const ids = [p.vid];
+  try { if (p.vid.startsWith('video_')) { let b = p.vid.slice(6); while (b.length % 4) b += '='; const m = Buffer.from(b, 'base64').toString().match(/video_id:([^;]+)/); if (m) ids.push(m[1].trim()); } } catch {}
+  for (const v of ids) {
+    const r = await fetch(`${POLL}?video_id=${encodeURIComponent(v)}&model_name=${encodeURIComponent(p.model)}`, { headers: { Authorization: 'Bearer ' + KEY } });
+    if (!r.ok) continue;
+    const d = await r.json(); const st = String(d.status || d.state || '').toLowerCase();
+    const url = (d.metadata && d.metadata.url) || d.url || (d.output && d.output.url) || (d.data && d.data.url);
+    if (url) return { url };
+    if (/fail|error|cancel/.test(st)) return { fail: st };
+  }
+  return {};
+}
+const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { maxBuffer: 1e8 }, (e, so, se) => e ? rej(new Error(String(se).slice(-400))) : res()));
+async function assemble(j) {
+  const dir = `${DATA}/${j.id}`; fs.mkdirSync(dir, { recursive: true });
+  const FONT = pathm.join(__dirname, 'Anton-Regular.ttf');
+  const parts = [];
+  for (const p of j.plans) {
+    const raw = `${dir}/raw${p.n}.mp4`, out = `${dir}/p${p.n}.mp4`;
+    const r = await fetch(p.url); fs.writeFileSync(raw, Buffer.from(await r.arrayBuffer()));
+    // durée
+    const dur = await new Promise(res => execFile('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', raw], (e, so) => res(parseFloat(so) || 8)));
+    const words = p.captions.replace(/[«»"]/g, '').split(/\s+/).filter(Boolean);
+    const m = []; for (const w of words) { if (m.length && /^[!?:;…,.]+$/.test(w)) m[m.length - 1] += w; else m.push(w); }
+    const t0 = 0.4, span = Math.max(1, dur - 1.0), step = m.length ? span / m.length : 0;
+    let vf = 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,fps=30';
+    m.forEach((w, i) => {
+      const f = `${dir}/w${p.n}_${i}.txt`; fs.writeFileSync(f, w.toUpperCase());
+      vf += `,drawtext=fontfile=${FONT}:textfile=${f}:fontsize=78:fontcolor=white:borderw=7:bordercolor=black:x=(w-text_w)/2:y=h*0.62:enable='between(t,${(t0 + i * step).toFixed(2)},${(t0 + (i + 1) * step).toFixed(2)})'`;
+    });
+    if (p.n === 1 && j.title) {
+      const tf = `${dir}/title.txt`; fs.writeFileSync(tf, j.title.toUpperCase());
+      vf += `,drawtext=fontfile=${FONT}:textfile=${tf}:fontsize=54:fontcolor=0xFFD65C:borderw=6:bordercolor=black:x=(w-text_w)/2:y=h*0.12:enable='between(t,0,2.5)'`;
+    }
+    await run('ffmpeg', ['-y', '-i', raw, '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-filter_complex', `[0:v]${vf}[v]`, '-map', '[v]', '-map', '0:a?', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', out]).catch(async () => {
+      // clip sans piste audio : on garde la piste silencieuse
+      await run('ffmpeg', ['-y', '-i', raw, '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-filter_complex', `[0:v]${vf}[v]`, '-map', '[v]', '-map', '1:a', '-shortest', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out]);
+    });
+    parts.push(out);
+  }
+  fs.writeFileSync(`${dir}/list.txt`, parts.map(f => `file '${f}'`).join('\n'));
+  const final = `${DATA}/out/${j.id}.mp4`;
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-c', 'copy', '-movflags', '+faststart', final]);
+  return `${PUBLIC}/files/${SECRET}/${j.id}.mp4`;
+}
+async function tick() {
+  if (busy) return; busy = true;
+  try {
+    for (const j of Object.values(JOBS)) {
+      if (j.url || j.state.startsWith('échec')) continue;
+      for (const p of j.plans) {
+        if (p.st === 'attente' && Date.now() - lastSubmit > +(process.env.GAP_MS || 65000)) {
+          lastSubmit = Date.now(); p.tries++;
+          try { const r = await submit(p); if (r.id) { p.vid = r.id; p.model = r.model; p.st = 'en cours'; p.since = Date.now(); p.err = ''; } }
+          catch (e) { p.err = e.message; if (!/HTTP (500|503|429)/.test(e.message) && p.tries > 3) p.st = 'échec'; }
+        } else if (p.st === 'en cours') {
+          try { const r = await poll(p); if (r.url) { p.url = r.url; p.st = 'prêt'; } else if (r.fail) { p.st = 'attente'; p.err = 'échec Agnes, relancé'; } else if (Date.now() - p.since > 40 * 60000) { p.st = 'attente'; p.err = 'trop long, relancé'; } } catch {}
+        }
+      }
+      const ready = j.plans.filter(p => p.st === 'prêt').length;
+      j.state = ready === j.plans.length ? 'montage' : `${ready}/${j.plans.length} plans prêts`;
+      if (ready === j.plans.length) {
+        try { j.url = await assemble(j); j.state = 'terminé'; } catch (e) { j.state = 'échec du montage : ' + e.message.slice(0, 200); }
+      }
+      saveJobs();
+    }
+  } finally { busy = false; }
+}
+setInterval(tick, +(process.env.TICK_MS || 20000));
+
 http.createServer((req, res) => {
   const path = req.url.split('?')[0];
   if (path === '/' || path === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  if (SECRET && path.startsWith(`/files/${SECRET}/`)) {
+    const f = `${DATA}/out/${pathm.basename(path)}`;
+    if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `inline; filename="${pathm.basename(path)}"` });
+    return fs.createReadStream(f).pipe(res);
+  }
   if (!SECRET || path !== '/mcp/' + SECRET) { res.writeHead(404); return res.end(); }
   if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
   let body = '';
