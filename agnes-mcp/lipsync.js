@@ -13,69 +13,71 @@ async function envelope(wav) {
   return out;
 }
 
-async function renderShot(dir, i, shot, tts, font, title) {
-  const closed = `${dir}/c${i}.png`, open = `${dir}/o${i}.png`;
-  await dl(shot.closed, closed); await dl(shot.open, open);
-  // voix
-  const parts = [];
-  for (let k = 0; k < shot.lines.length; k++) {
-    const L = shot.lines[k], mp3 = `${dir}/l${i}_${k}.mp3`;
-    fs.writeFileSync(mp3, await tts(L.text, L.voice, L.rate, L.pitch));
-    parts.push(mp3);
-  }
-  const wav = `${dir}/a${i}.wav`;
-  // 0,4 s de silence au début, 0,3 s entre répliques, 0,5 s à la fin
-  const inputs = [], filt = []; let idx = 0;
-  const sil = d => { inputs.push('-f', 'lavfi', '-t', String(d), '-i', 'anullsrc=r=24000:cl=mono'); return `[${idx++}:a]`; };
-  const seq = [sil(0.4)];
-  parts.forEach((p, k) => { inputs.push('-i', p); seq.push(`[${idx++}:a]`); seq.push(sil(k < parts.length - 1 ? 0.3 : 0.6)); });
-  await run('ffmpeg', ['-y', ...inputs, '-filter_complex', `${seq.map(s => s).join('')}concat=n=${seq.length}:v=0:a=1[a]`, '-map', '[a]', '-ar', '44100', '-ac', '2', wav]);
+async function lineAudio(dir, tag, L, tts) {
+  const mp3 = `${dir}/${tag}.mp3`; fs.writeFileSync(mp3, await tts(L.text, L.voice, L.rate, L.pitch));
+  const wav = `${dir}/${tag}.wav`;
+  await run('ffmpeg', ['-y', '-f', 'lavfi', '-t', '0.25', '-i', 'anullsrc=r=24000:cl=mono', '-i', mp3, '-f', 'lavfi', '-t', String(L.after ?? 0.35), '-i', 'anullsrc=r=24000:cl=mono', '-filter_complex', '[0:a][1:a][2:a]concat=n=3:v=0:a=1[a]', '-map', '[a]', '-ar', '44100', '-ac', '2', wav]);
+  return wav;
+}
+// un « segment » = une réplique avec ses deux images (bouche fermée / ouverte)
+async function renderLine(dir, tag, L, tts, font) {
+  const closed = `${dir}/${tag}c.png`, open = `${dir}/${tag}o.png`;
+  await dl(L.closed, closed); await dl(L.open || L.closed, open);
+  const wav = await lineAudio(dir, tag, L, tts);
   const env = await envelope(wav), mx = Math.max(...env, 1e-4);
-  // bouche : ouverte quand la voix est forte (avec un peu d'hystérésis et de rythme)
   const st = []; let on = false;
-  for (let f = 0; f < env.length; f++) { const v = env[f] / mx; if (!on && v > 0.22) on = true; else if (on && v < 0.12) on = false; st.push(on); }
-  for (let f = 2; f < st.length; f++) if (st[f] && st[f - 1] && st[f - 2] && f % 4 === 0) st[f] = false; // petites fermetures naturelles
+  for (let f = 0; f < env.length; f++) { const v = env[f] / mx; if (!on && v > 0.2) on = true; else if (on && v < 0.1) on = false; st.push(on); }
+  for (let f = 3; f < st.length; f++) if (st[f] && st[f - 1] && st[f - 2] && st[f - 3]) st[f] = false; // syllabes
   const dur = env.length / FPS;
-  let cc = '', cur = null, run0 = 0;
+  let cc = 'ffconcat version 1.0\n', cur = null, r0 = 0;
   const push = (img, n) => { cc += `file '${img}'\nduration ${(n / FPS).toFixed(4)}\n`; };
-  st.forEach((s, f) => { const img = s ? open : closed; if (img !== cur) { if (cur) push(cur, f - run0); cur = img; run0 = f; } });
-  push(cur || closed, st.length - run0); cc += `file '${cur || closed}'\n`;
-  fs.writeFileSync(`${dir}/m${i}.txt`, 'ffconcat version 1.0\n' + cc);
-  // sous-titres mot à mot, répartis sur chaque réplique selon sa durée réelle
-  let vf = `fps=${FPS},scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,zoompan=z='min(1+0.0009*on\\,1.18)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2.4-(ih/zoom/2.4)':s=720x1280:fps=${FPS}`;
-  let t = 0.4;
-  for (let k = 0; k < shot.lines.length; k++) {
-    const d = parseFloat(await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', parts[k]])) || 2;
-    const words = shot.lines[k].text.replace(/[«»"]/g, '').split(/\s+/).filter(Boolean);
-    const m = []; for (const w of words) { if (m.length && /^[!?:;…,.]+$/.test(w)) m[m.length - 1] += w; else m.push(w); }
-    const tot = m.reduce((a, w) => a + w.length + 2, 0); let tt = t;
-    const col = shot.lines[k].color || 'white';
-    m.forEach((w, j) => {
-      const wd = d * (w.length + 2) / tot, f = `${dir}/w${i}_${k}_${j}.txt`;
-      fs.writeFileSync(f, w.toUpperCase());
-      vf += `,drawtext=fontfile=${font}:textfile=${f}:fontsize=74:fontcolor=${col}:borderw=7:bordercolor=black:x=(w-text_w)/2:y=h*0.64:enable='between(t,${tt.toFixed(2)},${(tt + wd).toFixed(2)})'`;
-      tt += wd;
-    });
-    t += d + 0.3;
-  }
-  if (title) { const tf = `${dir}/title.txt`; fs.writeFileSync(tf, title.toUpperCase()); vf += `,drawtext=fontfile=${font}:textfile=${tf}:fontsize=56:fontcolor=0xFFD65C:borderw=6:bordercolor=black:x=(w-text_w)/2:y=h*0.08:enable='between(t,0,3)'`; }
-  const out = `${dir}/s${i}.mp4`;
-  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', `${dir}/m${i}.txt`, '-i', wav, '-vf', vf, '-t', dur.toFixed(2), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '21', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-shortest', out]);
+  st.forEach((s, f) => { const img = s ? open : closed; if (img !== cur) { if (cur) push(cur, f - r0); cur = img; r0 = f; } });
+  push(cur || closed, st.length - r0); cc += `file '${cur || closed}'\n`;
+  fs.writeFileSync(`${dir}/${tag}.txt`, cc);
+  // caméra : lente poussée + légère respiration (oscillation douce)
+  const z0 = L.zoom0 ?? 1.0, z1 = L.zoom1 ?? 1.12, cy = L.cy ?? 0.42, n = Math.max(1, Math.round(dur * FPS));
+  let vf = `fps=${FPS},scale=1440:2560:force_original_aspect_ratio=increase,crop=1440:2560,` +
+    `zoompan=z='${z0}+(${z1}-${z0})*on/${n}+0.006*sin(on/9)':d=1:x='iw/2-(iw/zoom/2)+6*sin(on/23)':y='ih*${cy}-(ih/zoom*${cy})+4*sin(on/17)':s=720x1280:fps=${FPS}`;
+  const words = L.text.replace(/[«»"]/g, '').split(/\s+/).filter(Boolean);
+  const m = []; for (const w of words) { if (m.length && /^[!?:;…,.]+$/.test(w)) m[m.length - 1] += w; else m.push(w); }
+  const speech = Math.max(0.5, dur - 0.25 - (L.after ?? 0.35)), tot = m.reduce((a, w) => a + w.length + 2, 0); let tt = 0.25;
+  m.forEach((w, j) => {
+    const wd = speech * (w.length + 2) / tot, f = `${dir}/${tag}w${j}.txt`; fs.writeFileSync(f, w.toUpperCase());
+    vf += `,drawtext=fontfile=${font}:textfile=${f}:fontsize=76:fontcolor=${L.color || 'white'}:borderw=8:bordercolor=black:x=(w-text_w)/2:y=h*0.66:enable='between(t,${tt.toFixed(2)},${(tt + wd).toFixed(2)})'`;
+    tt += wd;
+  });
+  if (L.who) { const f = `${dir}/${tag}who.txt`; fs.writeFileSync(f, L.who.toUpperCase()); vf += `,drawtext=fontfile=${font}:textfile=${f}:fontsize=34:fontcolor=${L.color || 'white'}:borderw=4:bordercolor=black:x=(w-text_w)/2:y=h*0.62`; }
+  if (L.title) { const f = `${dir}/${tag}t.txt`; fs.writeFileSync(f, L.title.toUpperCase()); vf += `,drawtext=fontfile=${font}:textfile=${f}:fontsize=54:fontcolor=0xFFD65C:borderw=6:bordercolor=black:x=(w-text_w)/2:y=h*0.07:enable='between(t,0,3.2)'`; }
+  vf += `,fade=t=in:st=0:d=0.18`;
+  const out = `${dir}/${tag}.mp4`;
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', `${dir}/${tag}.txt`, '-i', wav, '-vf', vf, '-t', dur.toFixed(2), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-shortest', out]);
   return out;
 }
-
+async function renderShot(dir, i, shot, tts, font, title) {
+  const outs = [];
+  for (let k = 0; k < shot.lines.length; k++) {
+    const L = { closed: shot.closed, open: shot.open, ...shot.lines[k] };
+    if (k === 0 && title) L.title = title;
+    outs.push(await renderLine(dir, `s${i}l${k}`, L, tts, font));
+  }
+  return outs;
+}
 async function renderEpisode(job, dataDir, tts) {
   const dir = `${dataDir}/${job.id}`; fs.mkdirSync(dir, { recursive: true });
   const font = path.join(__dirname, 'Anton-Regular.ttf');
   const outs = [];
   for (let i = 0; i < job.shots.length; i++) {
     job.state = `voix et animation du plan ${i + 1}/${job.shots.length}`;
-    outs.push(await renderShot(dir, i, job.shots[i], tts, font, i === 0 ? job.title : ''));
+    outs.push(...await renderShot(dir, i, job.shots[i], tts, font, i === 0 ? job.title : ''));
   }
   job.state = 'montage final';
   fs.writeFileSync(`${dir}/list.txt`, outs.map(f => `file '${f}'`).join('\n'));
   const final = `${dataDir}/out/${job.id}.mp4`;
-  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-c', 'copy', '-movflags', '+faststart', final]);
+  const joined = `${dir}/joined.mp4`;
+  await run('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', `${dir}/list.txt`, '-c', 'copy', joined]);
+  // nappe musicale douce (accords + pulsation) sous les voix
+  const bed = 'aevalsrc=0.05*sin(2*PI*220*t)*(0.6+0.4*sin(2*PI*0.25*t))+0.04*sin(2*PI*277.2*t)+0.035*sin(2*PI*329.6*t)+0.12*sin(2*PI*55*t)*exp(-8*mod(t\\,0.652)):s=44100:c=stereo';
+  await run('ffmpeg', ['-y', '-i', joined, '-f', 'lavfi', '-i', bed, '-filter_complex', '[1:a]volume=0.35,lowpass=f=1800[b];[0:a][b]amix=inputs=2:duration=first:normalize=0[a]', '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', final]);
   return final;
 }
 async function frameAt(file, t) {
