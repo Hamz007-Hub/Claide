@@ -128,6 +128,10 @@ async function callTool(name, a) {
         .catch(e => { job.state = 'échec : ' + String((e && e.message) || e).slice(0, 300); saveJobs(); });
       return text(`Rendu lancé. job_id : ${id}`);
     }
+    if (pr.startsWith('PAUSE:') || pr.startsWith('RESUME:')) {
+      const p = pr.startsWith('PAUSE:'), job = JOBS[pr.slice(p ? 6 : 7).trim()]; if (!job) return text('job inconnu');
+      job.paused = p; saveJobs(); return text((p ? 'En pause : ' : 'Repris : ') + job.id);
+    }
     if (pr.startsWith('RERUN:')) {
       const job = JOBS[pr.slice(6).trim()]; if (!job) return text('job inconnu');
       job.state = 'démarrage'; delete job.url; saveJobs();
@@ -234,7 +238,7 @@ async function tick() {
   if (busy) return; busy = true;
   try {
     for (const j of Object.values(JOBS)) {
-      if (j.kind === 'lipsync' || j.url || j.state.startsWith('échec')) continue;
+      if (j.kind === 'lipsync' || j.paused || j.url || j.state.startsWith('échec')) continue;
       for (const p of j.plans) {
         if (p.st === 'attente' && Date.now() - lastSubmit > +(process.env.GAP_MS || 65000)) {
           lastSubmit = Date.now(); p.tries++;
