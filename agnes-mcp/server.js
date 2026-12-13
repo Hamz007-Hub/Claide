@@ -120,6 +120,19 @@ async function callTool(name, a) {
     // Commandes de production passées par l'outil texte (liste d'outils mise en cache côté client)
     const pr = String(a.prompt || '');
     if (pr.startsWith('PRODUCE_EPISODE:')) return callTool('agnes_produce_episode', JSON.parse(pr.slice(16)));
+    if (pr.startsWith('LIPSYNC_EPISODE:')) {
+      const spec = JSON.parse(pr.slice(16)); const id = 'ls' + Date.now().toString(36);
+      const job = JOBS[id] = { id, title: spec.title || '', shots: spec.shots, state: 'démarrage', kind: 'lipsync' }; saveJobs();
+      require('./lipsync').renderEpisode(job, DATA, tts).then(() => { job.state = 'terminé'; job.url = `${PUBLIC}/files/${SECRET}/${id}.mp4`; saveJobs(); })
+        .catch(e => { job.state = 'échec : ' + e.message.slice(0, 300); saveJobs(); });
+      return text(`Rendu lancé. job_id : ${id}`);
+    }
+    if (pr.startsWith('FRAME:')) {
+      const [jid, t] = pr.slice(6).split('@'); const f = `${DATA}/out/${jid.trim()}.mp4`;
+      if (!fs.existsSync(f)) return text('pas encore de fichier');
+      const b64 = await require('./lipsync').frameAt(f, parseFloat(t) || 1);
+      return { content: [{ type: 'image', data: b64, mimeType: 'image/jpeg' }] };
+    }
     if (pr.startsWith('EPISODE_STATUS:')) return callTool('agnes_episode_status', { job_id: pr.slice(15).trim() || undefined });
     const d = await agnes('/chat/completions', { model: TXT, messages: [{ role: 'user', content: String(a.prompt) }], max_tokens: 1500 });
     return text(String(d.choices?.[0]?.message?.content || '(réponse vide)'));
@@ -208,7 +221,7 @@ async function tick() {
   if (busy) return; busy = true;
   try {
     for (const j of Object.values(JOBS)) {
-      if (j.url || j.state.startsWith('échec')) continue;
+      if (j.kind === 'lipsync' || j.url || j.state.startsWith('échec')) continue;
       for (const p of j.plans) {
         if (p.st === 'attente' && Date.now() - lastSubmit > +(process.env.GAP_MS || 65000)) {
           lastSubmit = Date.now(); p.tries++;
