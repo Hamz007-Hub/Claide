@@ -135,6 +135,11 @@ async function callTool(name, a) {
         .catch(e => { job.state = 'échec : ' + String((e && e.message) || e).slice(0, 300); saveJobs(); });
       return text('Relancé : ' + job.id);
     }
+    if (pr.startsWith('TTS_TEST:')) {
+      const [voice, ...rest] = pr.slice(9).split('|'); const out = [];
+      try { const b = await ttsEdge(rest.join('|') || 'Bonsoir à tous', voice || 'fr-FR-HenriNeural'); out.push('Edge OK ' + b.length + ' octets'); edgeOk = true; } catch (e) { out.push('Edge KO : ' + (e && e.message)); }
+      return text(out.join('\n'));
+    }
     if (pr.startsWith('FRAME:')) {
       const [jid, t] = pr.slice(6).split('@'); const f = `${DATA}/out/${jid.trim()}.mp4`;
       if (!fs.existsSync(f)) return text('pas encore de fichier');
