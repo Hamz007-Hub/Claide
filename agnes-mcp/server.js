@@ -229,6 +229,18 @@ async function tick() {
 }
 setInterval(tick, +(process.env.TICK_MS || 20000));
 
+// ---------- Voix (TTS gratuit Edge) ----------
+async function tts(textIn, voice, rate, pitch) {
+  const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+  const t = new MsEdgeTTS();
+  await t.setMetadata(voice || 'fr-FR-HenriNeural', OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
+  const { audioStream } = t.toStream(textIn, { rate: rate || '+0%', pitch: pitch || '+0Hz' });
+  const chunks = [];
+  await new Promise((res, rej) => { audioStream.on('data', c => chunks.push(c)); audioStream.on('end', res); audioStream.on('close', res); audioStream.on('error', rej); });
+  try { t.close(); } catch {}
+  return Buffer.concat(chunks);
+}
+
 http.createServer((req, res) => {
   const path = req.url.split('?')[0];
   if (path === '/' || path === '/health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
@@ -237,6 +249,13 @@ http.createServer((req, res) => {
     if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'video/mp4', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `inline; filename="${pathm.basename(path)}"` });
     return fs.createReadStream(f).pipe(res);
+  }
+  if (SECRET && path === `/tts/${SECRET}`) {
+    const u = new URL(req.url, 'http://x');
+    tts(u.searchParams.get('text') || '', u.searchParams.get('voice'), u.searchParams.get('rate'), u.searchParams.get('pitch'))
+      .then(b => { res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': b.length }); res.end(b); })
+      .catch(e => { res.writeHead(500); res.end(String(e.message || e)); });
+    return;
   }
   if (!SECRET || path !== '/mcp/' + SECRET) { res.writeHead(404); return res.end(); }
   if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }

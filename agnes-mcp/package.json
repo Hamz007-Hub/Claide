@@ -1,9 +1,16 @@
 {
   "name": "agnes-mcp",
   "version": "1.0.0",
-  "description": "Connecteur MCP pour l'API Agnes AI (images et vidéos)",
+  "description": "Connecteur MCP pour l'API Agnes AI (images et vid\u00e9os)",
   "main": "server.js",
   "type": "commonjs",
-  "engines": { "node": ">=20" },
-  "scripts": { "start": "node server.js" }
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "msedge-tts": "^1"
+  }
 }
