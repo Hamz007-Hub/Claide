@@ -1,9 +1,11 @@
-# Moebius Film Library
+# Studio — personnages et films IA (Agnes)
 
-Outil de génération de bibliothèques d’images de personnage via l’API Agnes AI.
+Site : https://hamz007-hub.github.io/Claide/
 
-- `index.html` : mode simple, en 4 étapes
-- `v9.html` : version complète (fusion corrigée)
-- `v5.html` : version 5 corrigée, plus simple
+- `index.html` : accueil du studio
+- `personnage.html` : étape 1, créer son personnage (photo ou description, style, images)
+- `film.html` : étape 2, créer un film (script, personnages, scènes, plans, vidéos), basé sur CINÉ-GENESIS
+- `v9.html`, `v5.html` : outils personnage complets
 
-Aucune clé API n’est stockée ici : collez la vôtre dans l’onglet Config.
+Les pages partagent la même clé Agnes et le même personnage (stockés dans le navigateur).
+Aucune clé API n'est stockée dans ce dépôt.
