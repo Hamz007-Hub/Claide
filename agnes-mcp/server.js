@@ -117,6 +117,10 @@ async function callTool(name, a) {
     return text('Statut : ' + last + '. Revérifier dans une minute.');
   }
   if (name === 'agnes_chat') {
+    // Commandes de production passées par l'outil texte (liste d'outils mise en cache côté client)
+    const pr = String(a.prompt || '');
+    if (pr.startsWith('PRODUCE_EPISODE:')) return callTool('agnes_produce_episode', JSON.parse(pr.slice(16)));
+    if (pr.startsWith('EPISODE_STATUS:')) return callTool('agnes_episode_status', { job_id: pr.slice(15).trim() || undefined });
     const d = await agnes('/chat/completions', { model: TXT, messages: [{ role: 'user', content: String(a.prompt) }], max_tokens: 1500 });
     return text(String(d.choices?.[0]?.message?.content || '(réponse vide)'));
   }
