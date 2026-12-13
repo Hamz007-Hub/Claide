@@ -11,6 +11,6 @@
     "start": "node server.js"
   },
   "dependencies": {
-    "msedge-tts": "^1"
+    "msedge-tts": "^2.1.1"
   }
 }

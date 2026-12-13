@@ -65,6 +65,7 @@ async function callTool(name, a) {
   if (name === 'agnes_episode_status') {
     if (!a.job_id) return text(Object.values(JOBS).map(j => `${j.id} · ${j.title} · ${j.state}${j.url ? ' · ' + j.url : ''}`).join('\n') || 'Aucun épisode.');
     const j = JOBS[a.job_id]; if (!j) return { ...text('job inconnu'), isError: true };
+    if (j.kind === 'lipsync') return text(`${j.title}\nÉtat : ${j.state}${j.url ? '\nVIDÉO : ' + j.url : ''}`);
     return text(`${j.title}\nÉtat : ${j.state}${j.url ? '\nVIDÉO FINALE : ' + j.url : ''}\n` + j.plans.map(p => `Plan ${p.n} : ${p.st}${p.err ? ' (' + p.err.slice(0, 80) + ')' : ''}${p.url ? ' ✓' : ''}`).join('\n'));
   }
   if (name === 'agnes_generate_image') {
@@ -124,8 +125,15 @@ async function callTool(name, a) {
       const spec = JSON.parse(pr.slice(16)); const id = 'ls' + Date.now().toString(36);
       const job = JOBS[id] = { id, title: spec.title || '', shots: spec.shots, state: 'démarrage', kind: 'lipsync' }; saveJobs();
       require('./lipsync').renderEpisode(job, DATA, tts).then(() => { job.state = 'terminé'; job.url = `${PUBLIC}/files/${SECRET}/${id}.mp4`; saveJobs(); })
-        .catch(e => { job.state = 'échec : ' + e.message.slice(0, 300); saveJobs(); });
+        .catch(e => { job.state = 'échec : ' + String((e && e.message) || e).slice(0, 300); saveJobs(); });
       return text(`Rendu lancé. job_id : ${id}`);
+    }
+    if (pr.startsWith('RERUN:')) {
+      const job = JOBS[pr.slice(6).trim()]; if (!job) return text('job inconnu');
+      job.state = 'démarrage'; delete job.url; saveJobs();
+      require('./lipsync').renderEpisode(job, DATA, tts).then(() => { job.state = 'terminé'; job.url = `${PUBLIC}/files/${SECRET}/${job.id}.mp4`; saveJobs(); })
+        .catch(e => { job.state = 'échec : ' + String((e && e.message) || e).slice(0, 300); saveJobs(); });
+      return text('Relancé : ' + job.id);
     }
     if (pr.startsWith('FRAME:')) {
       const [jid, t] = pr.slice(6).split('@'); const f = `${DATA}/out/${jid.trim()}.mp4`;
@@ -243,15 +251,36 @@ async function tick() {
 setInterval(tick, +(process.env.TICK_MS || 20000));
 
 // ---------- Voix (TTS gratuit Edge) ----------
-async function tts(textIn, voice, rate, pitch) {
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+async function ttsEdge(textIn, voice, rate, pitch) {
   const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
   const t = new MsEdgeTTS();
   await t.setMetadata(voice || 'fr-FR-HenriNeural', OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
-  const { audioStream } = t.toStream(textIn, { rate: rate || '+0%', pitch: pitch || '+0Hz' });
+  const { audioStream } = t.toStream(esc(textIn), { rate: rate || '+0%', pitch: pitch || '+0Hz' });
   const chunks = [];
-  await new Promise((res, rej) => { audioStream.on('data', c => chunks.push(c)); audioStream.on('end', res); audioStream.on('close', res); audioStream.on('error', rej); });
+  await new Promise((res, rej) => { const to = setTimeout(() => rej(new Error('délai TTS')), 30000); audioStream.on('data', c => chunks.push(c)); audioStream.on('close', () => { clearTimeout(to); res(); }); audioStream.on('error', e => rej(new Error('TTS : ' + (e && e.message || e)))); });
   try { t.close(); } catch {}
-  return Buffer.concat(chunks);
+  const b = Buffer.concat(chunks); if (b.length < 1000) throw new Error('TTS vide'); return b;
+}
+// Secours : voix Google (une seule voix, timbre changé par personnage)
+async function ttsGoogle(textIn, pitch) {
+  const parts = String(textIn).match(/[^.!?…]+[.!?…]*\s*/g) || [String(textIn)], bufs = [];
+  for (const p of parts) {
+    const r = await fetch('https://translate.google.com/translate_tts?ie=UTF-8&tl=fr&client=tw-ob&q=' + encodeURIComponent(p.trim().slice(0, 190)), { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!r.ok) throw new Error('TTS Google ' + r.status);
+    bufs.push(Buffer.from(await r.arrayBuffer()));
+  }
+  const b = Buffer.concat(bufs);
+  const hz = parseFloat(pitch) || 0; if (!hz) return b;
+  const f = 1 + hz / 60, tmp = `/tmp/g${Date.now()}`;
+  fs.writeFileSync(tmp + '.mp3', b);
+  await new Promise((res, rej) => execFile('ffmpeg', ['-y', '-i', tmp + '.mp3', '-af', `asetrate=24000*${f.toFixed(3)},aresample=24000,atempo=${(1 / f).toFixed(3)}`, tmp + 'o.mp3'], e => e ? rej(e) : res()));
+  return fs.readFileSync(tmp + 'o.mp3');
+}
+let edgeOk = true;
+async function tts(textIn, voice, rate, pitch) {
+  if (edgeOk) { try { return await ttsEdge(textIn, voice, rate, pitch); } catch (e) { console.log('Edge TTS indisponible :', e.message); edgeOk = false; } }
+  return ttsGoogle(textIn, pitch);
 }
 
 http.createServer((req, res) => {
