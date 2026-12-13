@@ -2,7 +2,7 @@
 // Variables : AGNES_KEY (clé sk-…), MCP_SECRET (partie secrète de l'adresse), PORT.
 const http = require('http');
 const API = 'https://apihub.agnes-ai.com/v1', POLL = 'https://apihub.agnes-ai.com/agnesapi';
-const IMG = 'agnes-image-2.5-flash', VID = 'agnes-video-v2.0', TXT = 'agnes-2.5-flash';
+const IMG = 'agnes-image-2.5-flash', VID = 'agnes-video-v2.0', VID2 = 'agnes-video-2.5-flash', TXT = 'agnes-2.5-flash';
 const KEY = process.env.AGNES_KEY || '', SECRET = process.env.MCP_SECRET || '';
 const PORT = process.env.PORT || 3000;
 
@@ -60,17 +60,27 @@ async function callTool(name, a) {
   }
   if (name === 'agnes_create_video') {
     const [w, h] = dims(a.ratio || '9:16');
-    const d = await agnes('/videos', { model: VID, prompt: String(a.prompt), num_frames: 97, frame_rate: 12, width: w, height: h, image: String(a.image_url) });
-    const id = d.video_id || d.id || d.task_id || (d.data && (d.data.video_id || d.data.id));
+    const pick = d => d.video_id || d.id || d.task_id || (d.data && (d.data.video_id || d.data.id));
+    let d, model = VID, first = '';
+    // Modèle gratuit d'abord ; s'il est indisponible, modèle 2.5 flash (10 s, 720p)
+    try { d = await agnes('/videos', { model: VID, prompt: String(a.prompt), num_frames: 97, frame_rate: 12, width: w, height: h, image: String(a.image_url) }); }
+    catch (e) {
+      first = e.message;
+      model = VID2;
+      d = await agnes('/videos', { model: VID2, prompt: String(a.prompt), seconds: '10', mode: 'keyframe', size: '720P', aspect_ratio: a.ratio || '9:16', first_frame: String(a.image_url) });
+    }
+    const id = pick(d);
     if (!id) throw new Error('pas de video_id reçu : ' + JSON.stringify(d).slice(0, 200));
-    return text(`Vidéo lancée. video_id : ${id}\nVérifie avec agnes_video_status dans 1 à 2 minutes.`);
+    return text(`Vidéo lancée (${model}). video_id : ${model === VID2 ? '2.5|' : ''}${id}\nVérifie avec agnes_video_status dans 1 à 2 minutes.` + (first ? `\n(Modèle gratuit indisponible : ${first.slice(0, 80)})` : ''));
   }
   if (name === 'agnes_video_status') {
-    const id = String(a.video_id), ids = [id];
+    let id = String(a.video_id), mdl = VID;
+    if (id.startsWith('2.5|')) { id = id.slice(4); mdl = VID2; }
+    const ids = [id];
     try { if (id.startsWith('video_')) { let b = id.slice(6); while (b.length % 4) b += '='; const m = Buffer.from(b, 'base64').toString().match(/video_id:([^;]+)/); if (m) ids.push(m[1].trim()); } } catch {}
     let last = 'introuvable pour l’instant';
     for (const v of ids) {
-      const r = await fetch(`${POLL}?video_id=${encodeURIComponent(v)}&model_name=${encodeURIComponent(VID)}`, { headers: { Authorization: 'Bearer ' + KEY } });
+      const r = await fetch(`${POLL}?video_id=${encodeURIComponent(v)}&model_name=${encodeURIComponent(mdl)}`, { headers: { Authorization: 'Bearer ' + KEY } });
       if (r.status === 404) continue;
       if (!r.ok) { last = 'HTTP ' + r.status; continue; }
       const d = await r.json();
