@@ -2,7 +2,7 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CINÉ-GENESIS · Studio de films IA</title>
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;600;800&family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
-<style>
+<link href="https://fonts.googleapis.com/css2?family=Anton&display=swap" rel="stylesheet"><style>
 :root{--bg:#f4f7fb;--p:#fff;--ink:#0b1a2b;--dim:#6b7c93;--ln:#d5deea;--a:#0a84ff;--b:#ff5a1f;--ok:#12b76a;--er:#e5383b;--m:'Share Tech Mono',ui-monospace,monospace}
 *{box-sizing:border-box;margin:0;padding:0}
 body{font:16px/1.5 Rajdhani,system-ui,sans-serif;color:var(--ink);background:var(--bg);min-height:100vh;padding-bottom:70px}
@@ -55,7 +55,7 @@ button:hover:not(:disabled),.btn:hover{background:var(--ink);color:#fff}button:d
 #lb{flex:1;overflow:auto;padding:8px 12px;font:12px/1.5 var(--m)}.lg.er{color:#ff8a8a}.lg.wr{color:#ffc477}.lg.ok{color:#7dffb5}
 #md{position:fixed;inset:0;background:rgba(11,26,43,.55);z-index:70;display:none;align-items:center;justify-content:center;padding:16px}#md.on{display:flex}#md>div{background:#fff;max-width:640px;width:100%;max-height:85vh;overflow:auto;padding:20px;border:1px solid var(--ink)}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center}#toast div{background:var(--ink);color:#fff;font:12px var(--m);padding:8px 14px}
-#pl{position:fixed;inset:0;background:#000;z-index:100;display:none;align-items:center;justify-content:center}#pl.on{display:flex}#pv,#pi{max-width:100vw;max-height:100vh}#sub{position:absolute;left:5%;right:5%;bottom:7%;text-align:center;color:#fff;font:600 22px/1.3 Rajdhani;text-shadow:0 2px 8px #000}#pl button{position:absolute;top:14px;right:14px}
+#pl{position:fixed;inset:0;background:#000;z-index:100;display:none;align-items:center;justify-content:center}#pl.on{display:flex}#pv,#pi{max-width:100vw;max-height:100vh}#sub{position:absolute;left:4%;right:4%;top:58%;text-align:center;color:#fff;font:400 clamp(38px,11vw,76px)/1.05 Anton,Impact,'Arial Black',sans-serif;text-transform:uppercase;letter-spacing:.5px;-webkit-text-stroke:3px #000;paint-order:stroke fill;text-shadow:0 4px 10px rgba(0,0,0,.6)}#pl button{position:absolute;top:14px;right:14px}
 @media(max-width:700px){h2{font-size:21px}.st{padding:4px 6px;font-size:9px}}
 </style></head><body>
 <header><a href="./" class="sm" style="text-decoration:none;margin-right:8px;padding:6px 10px;border:1px solid currentColor;border-radius:8px;color:inherit">← Studio</a><div class="logo">CINÉ<b>-GENESIS</b><i>STUDIO DE FILMS IA</i></div><nav id="steps"></nav>
@@ -74,7 +74,7 @@ const TXT=['agnes-3.0-flash','agnes-2.5-flash'],IMG='agnes-image-2.5-flash',VID=
 const RPM={free:{img:10,vid:1,txt:10},plan:{img:100,vid:5,txt:600}};
 const STEPS=['Clés','Genre','Synopsis','Personnages','Scènes','Plans','Vidéos'];
 const BACK=[3,6,12,24,48,96];
-const G=[['Studio Moebius',["Moebius (studio)|In the masterful style of Mœbius (Jean Giraud). Refined ligne claire illustration with precise ink contours. Sun-bleached pastels: pale ochre, dusty rose, soft turquoise. Dreamlike surreal landscapes, crystalline rock formations, cosmic silence. Watercolor washes over ink linework, flat color regions, generous negative space. Museum-quality illustration.", "Katsuhiro Otomo (studio)|In the masterful style of Katsuhiro Otomo, creator of Akira. Dense hyper-detailed ink linework, dramatic perspective, gritty cyberpunk atmosphere. High-contrast black and white with selective neon accents. Intricate urban chaos, smoke, debris, glowing signs. Cinematic manga panel composition.", "Wes Anderson (studio)|In the meticulous cinematographic style of Wes Anderson. Perfectly symmetrical centered composition, flat frontal framing. Pastel palette: dusty pink, mint green, mustard, cream. Retro production design, theatrical staging. Soft diffuse light, deep focus, 35mm film grain. Storybook aesthetic.", "Edward Hopper (studio)|In the iconic style of Edward Hopper. American realist oil painting. Isolated figure in architectural urban setting. Strong directional light, long shadows, geometric composition. Muted palette: warm ochre, deep green, cobalt blue. Quiet alienation, contemplative stillness. Oil on canvas texture.", "Fusion subtile (studio)|A subtle masterful fusion of Moebius's ligne claire refinement, Otomo's cyberpunk detail, Wes Anderson's symmetrical composition, Hopper's directional light, and Hockney's sunlit flat color. Harmonized into a singular aesthetic: intricate ink contours, dusty pastel and sun-warmed palette, precise symmetrical staging, dramatic side lighting, crisp graphic shadows. Museum-quality masterpiece."]],['Fiction',[
+const G=[['Vidéo virale TikTok',["3D viral (humains)|hyper-detailed 3D CGI animation like a premium Pixar or Illumination feature film, glossy realistic skin and fabric textures with subsurface scattering, exaggerated expressive cartoon faces with big eyes and very readable emotions, photoreal everyday locations, soft cinematic key light, shallow depth of field, vibrant saturated colors, vertical close framing", "3D viral (fruits)|hyper-detailed 3D CGI animation like a premium Pixar feature, every character is an anthropomorphic fruit with a realistic glossy fruit body (seeds, pores, leaves), human arms and clothes, exaggerated expressive faces with big eyes and teeth, photoreal everyday locations (school, clinic, car, kitchen), soft cinematic light, shallow depth of field, vibrant saturated colors"]],['Studio Moebius',["Moebius (studio)|In the masterful style of Mœbius (Jean Giraud). Refined ligne claire illustration with precise ink contours. Sun-bleached pastels: pale ochre, dusty rose, soft turquoise. Dreamlike surreal landscapes, crystalline rock formations, cosmic silence. Watercolor washes over ink linework, flat color regions, generous negative space. Museum-quality illustration.", "Katsuhiro Otomo (studio)|In the masterful style of Katsuhiro Otomo, creator of Akira. Dense hyper-detailed ink linework, dramatic perspective, gritty cyberpunk atmosphere. High-contrast black and white with selective neon accents. Intricate urban chaos, smoke, debris, glowing signs. Cinematic manga panel composition.", "Wes Anderson (studio)|In the meticulous cinematographic style of Wes Anderson. Perfectly symmetrical centered composition, flat frontal framing. Pastel palette: dusty pink, mint green, mustard, cream. Retro production design, theatrical staging. Soft diffuse light, deep focus, 35mm film grain. Storybook aesthetic.", "Edward Hopper (studio)|In the iconic style of Edward Hopper. American realist oil painting. Isolated figure in architectural urban setting. Strong directional light, long shadows, geometric composition. Muted palette: warm ochre, deep green, cobalt blue. Quiet alienation, contemplative stillness. Oil on canvas texture.", "Fusion subtile (studio)|A subtle masterful fusion of Moebius's ligne claire refinement, Otomo's cyberpunk detail, Wes Anderson's symmetrical composition, Hopper's directional light, and Hockney's sunlit flat color. Harmonized into a singular aesthetic: intricate ink contours, dusty pastel and sun-warmed palette, precise symmetrical staging, dramatic side lighting, crisp graphic shadows. Museum-quality masterpiece."]],['Fiction',[
   "Court-métrage d'auteur|contemplative arthouse short film, natural light, 35mm grain",
   "Drame|naturalistic drama, muted palette, intimate framing",
   "Comédie|bright warm comedy, lively colors, wide lenses",
@@ -577,6 +577,7 @@ function onEnter(){
 /* ═════════════════════════════════════════════════════════════════════
    IA — FONCTIONS
    ═════════════════════════════════════════════════════════════════════ */
+const isViral=()=>!!(P&&P.genre&&/viral/i.test(P.genre.name));
 const CTX=()=>'Genre : '+P.genre.name+' ('+P.genre.style+').';
 
 async function aiSyn(){
@@ -622,7 +623,7 @@ async function aiScenes(n){
 }
 async function aiShots(s){
   const j=await llmJSON('Réalisateur et chef opérateur.',
-    CTX()+'\nScène : '+s.title+'. '+s.summary+'\nDécor : '+s.decor+'. Ambiance : '+s.mood+'.\nPersonnages : '+(s.chars||[]).join(', ')+'\nDialogues :\n'+s.dialogue+'\nDécoupe en 3 à 5 plans de 8 à 10 secondes. Répartis les répliques dans les plans.'+(P.script?' Recopie chaque réplique MOT POUR MOT, n\'en invente aucune, n\'en oublie aucune ; la voix du Narrateur va dans who="Narrateur".':'')+' {"shots":[{"size":"wide|medium|close-up|over-the-shoulder","camera":"English camera movement","action":"English visual description, 1-2 sentences","chars":["noms"],"who":"","line":"réplique en français ou vide"}]}',
+    CTX()+'\nScène : '+s.title+'. '+s.summary+'\nDécor : '+s.decor+'. Ambiance : '+s.mood+'.\nPersonnages : '+(s.chars||[]).join(', ')+'\nDialogues :\n'+s.dialogue+'\n'+(isViral()?'Rythme de vidéo virale : découpe en 4 à 7 plans COURTS (5 secondes), surtout des gros plans et plans rapprochés très expressifs, une seule réplique courte par plan, émotions exagérées, réactions et rebondissements.':'Découpe en 3 à 5 plans de 8 à 10 secondes.')+' Répartis les répliques dans les plans.'+(P.script?' Recopie chaque réplique MOT POUR MOT, n\'en invente aucune, n\'en oublie aucune ; la voix du Narrateur va dans who="Narrateur".':'')+' {"shots":[{"size":"wide|medium|close-up|over-the-shoulder","camera":"English camera movement","action":"English visual description, 1-2 sentences","chars":["noms"],"who":"","line":"réplique en français ou vide"}]}',
     3500,0.7);
   const a=j.shots||[];
   if(!a.length)throw new Error('aucun plan reçu');
@@ -834,7 +835,7 @@ function stats(){
   k.innerHTML='<div><span class="lab">Plans</span><b>'+a.length+'</b></div><div><span class="lab">Vidéos prêtes</span><b>'+n('ok')+'</b></div><div><span class="lab">En cours</span><b>'+n('run')+'</b></div><div><span class="lab">En attente</span><b>'+n('wait')+'</b></div><div><span class="lab">Échecs</span><b>'+n('er')+'</b></div><div><span class="lab">Non vues</span><b>'+a.filter(x=>x.h.video&&!x.h.seen).length+'</b></div>';
 }
 const isNar=w=>/narrat|voix ?off/i.test(String(w||''));
-const vp=(h,s)=>san(st()+'. '+h.action+'. Camera: '+h.camera+'. Setting: '+s.decor+'. '+(h.line?(isNar(h.who)?'Off-screen narrator voice-over in French, calm and warm, nobody on screen speaks: "'+h.line+'".':(h.who||'The character')+' says in French, lips in sync: "'+h.line+'".'):'No speech.')+' Realistic ambient sound effects only, no music, no subtitles, no on-screen text. Keep the identity, outfit and visual style of the first frame identical throughout.');
+const vp=(h,s)=>san(st()+'. '+(isViral()?'Exaggerated expressive facial animation, snappy dynamic camera, punchy comedic timing. ':'')+h.action+'. Camera: '+h.camera+'. Setting: '+s.decor+'. '+(h.line?(isNar(h.who)?'Off-screen narrator voice-over in French, calm and warm, nobody on screen speaks: "'+h.line+'".':(h.who||'The character')+' says in French, lips in sync: "'+h.line+'".'):'No speech.')+' Realistic ambient sound effects only, no music, no subtitles, no on-screen text. Keep the identity, outfit and visual style of the first frame identical throughout.');
 const dims=()=>P.ratio=='9:16'?[480,854]:P.ratio=='1:1'?[640,640]:[854,480];
 function sat(){Q.st='full';Q.next=Date.now()+BACK[Q.step]*60000;log('wr','file vidéo saturée → nouveau test dans '+BACK[Q.step]+' min');toast('File Agnès saturée — retest dans '+BACK[Q.step]+' min');Q.step=Math.min(Q.step+1,BACK.length-1);save();qui()}
 async function launch(h,s){
@@ -960,17 +961,23 @@ async function play(){
   for(let i=0;i<a.length;i++){
     if(!playing)break;
     const h=a[i].h;
-    $('#sub').textContent=h.line?(h.who?h.who+' : ':'')+h.line:'';
+    const words=String(h.line||'').replace(/[«»"]/g,'').split(/\s+/).filter(Boolean);
+    const showAt=f=>{$('#sub').textContent=words.length?words[Math.min(words.length-1,Math.floor(f*words.length))]:''};
+    showAt(0);
     if(h.video){
       im.style.display='none';v.style.display='block';
       v.src=h.video;
+      // Les mots défilent un par un, calés sur la durée du clip (laisse 15 % au début et à la fin)
+      v.ontimeupdate=()=>{const d=v.duration||5,f=(v.currentTime/d-0.12)/0.76;showAt(Math.max(0,Math.min(0.999,f)))};
       await new Promise(r=>{v.onended=r;v.onerror=r;v.play().catch(r)});
+      v.ontimeupdate=null;
       h.seen=true;
     }else{
       v.style.display='none';im.style.display='block';
       im.src=ref(h.img);
       speak(h.line);
-      await sleep(Math.max(3500,(h.line||'').length*75));
+      const T=Math.max(3500,(h.line||'').length*75),t0=Date.now();
+      while(playing&&Date.now()-t0<T){showAt((Date.now()-t0)/T);await sleep(80)}
     }
   }
   stopPlay();save();
